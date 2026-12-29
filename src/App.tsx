@@ -1,10 +1,15 @@
 import './App.css'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  isMockPaymentCancelled,
+  processMockPayment,
+  type MockPaymentResponse,
+} from './services/mockPaymentGateway'
 
 /*
  * Checkout de demonstração.
  *
- * O pagamento é simulado no navegador apenas para demonstrar o fluxo.
+ * O pagamento é processado por um mock, apenas para demonstrar o fluxo.
  * Nenhuma cobrança real é feita e nenhum dado de cartão deve ser usado.
  */
 
@@ -202,9 +207,12 @@ export default function App() {
   const [errors, setErrors] = useState<FormErrors>({})
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('idle')
   const [paymentMessage, setPaymentMessage] = useState('')
+  const [paymentResult, setPaymentResult] =
+    useState<MockPaymentResponse | null>(null)
+  const [pixCodeCopied, setPixCodeCopied] = useState(false)
 
-  // Guarda o temporizador da simulação para poder cancelá-lo.
-  const paymentTimeoutRef = useRef<number | null>(null)
+  // Guarda o controlador usado para cancelar o pagamento em andamento.
+  const paymentAbortControllerRef = useRef<AbortController | null>(null)
 
   // Valores calculados a partir da quantidade escolhida.
   const shippingPrice = 19.9
@@ -213,12 +221,10 @@ export default function App() {
   const isProcessing = paymentStatus === 'processing'
   const isPaymentLocked = isProcessing || paymentStatus === 'success'
 
-  // Limpa o temporizador se a tela for fechada durante o processamento.
+  // Cancela a operação se a tela for fechada durante o processamento.
   useEffect(() => {
     return () => {
-      if (paymentTimeoutRef.current !== null) {
-        window.clearTimeout(paymentTimeoutRef.current)
-      }
+      paymentAbortControllerRef.current?.abort()
     }
   }, [])
 
@@ -227,6 +233,8 @@ export default function App() {
     if (paymentStatus === 'failure' || paymentStatus === 'cancelled') {
       setPaymentStatus('idle')
       setPaymentMessage('')
+      setPaymentResult(null)
+      setPixCodeCopied(false)
     }
   }
 
@@ -283,24 +291,21 @@ export default function App() {
   }
 
   function cancelPayment() {
-    // Impede que o sucesso da simulação apareça depois do cancelamento.
-    if (paymentTimeoutRef.current !== null) {
-      window.clearTimeout(paymentTimeoutRef.current)
-      paymentTimeoutRef.current = null
-    }
+    // Interrompe a chamada ao mock da gateway.
+    paymentAbortControllerRef.current?.abort()
 
     setPaymentStatus('cancelled')
     setPaymentMessage(
       'O pagamento foi cancelado e nenhuma cobrança foi feita.',
     )
+    setPaymentResult(null)
+    setPixCodeCopied(false)
   }
 
   // Volta todos os campos para o estado inicial.
   function resetCheckout() {
-    if (paymentTimeoutRef.current !== null) {
-      window.clearTimeout(paymentTimeoutRef.current)
-      paymentTimeoutRef.current = null
-    }
+    paymentAbortControllerRef.current?.abort()
+    paymentAbortControllerRef.current = null
 
     setQuantity(1)
     setCustomerName('')
@@ -317,9 +322,25 @@ export default function App() {
     setErrors({})
     setPaymentStatus('idle')
     setPaymentMessage('')
+    setPaymentResult(null)
+    setPixCodeCopied(false)
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  // Copia o código Pix de demonstração para a área de transferência.
+  async function copyPixCode() {
+    if (paymentResult?.status !== 'approved' || !paymentResult.pixCode) {
+      return
+    }
+
+    try {
+      await navigator.clipboard.writeText(paymentResult.pixCode)
+      setPixCodeCopied(true)
+    } catch {
+      setPixCodeCopied(false)
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     // Evita envio duplicado durante o processamento ou após a aprovação.
@@ -392,45 +413,59 @@ export default function App() {
       return
     }
 
-    // Guarda os dados deste pedido antes de iniciar a simulação.
-    const selectedPaymentMethod = paymentMethod
-    const orderTotal = total
-    const cardNumberDigits = cardNumber.replace(/\D/g, '')
+    const abortController = new AbortController()
+    paymentAbortControllerRef.current = abortController
 
     setPaymentStatus('processing')
     setPaymentMessage(
-      selectedPaymentMethod === 'pix'
+      paymentMethod === 'pix'
         ? 'Gerando a cobrança Pix de demonstração...'
         : 'Enviando o pagamento de demonstração...',
     )
+    setPaymentResult(null)
+    setPixCodeCopied(false)
 
-    /*
-     * Simula o tempo de resposta de uma gateway de pagamento.
-     *
-     * O cartão 4000 0000 0000 0002 representa uma recusa.
-     * Os demais pagamentos válidos são aprovados nesta demonstração.
-     */
-    paymentTimeoutRef.current = window.setTimeout(() => {
-      paymentTimeoutRef.current = null
+    try {
+      // A tela envia apenas os dados necessários para o mock.
+      const response = await processMockPayment(
+        {
+          amount: total,
+          method: paymentMethod,
+          cardNumber: paymentMethod === 'card' ? cardNumber : undefined,
+        },
+        abortController.signal,
+      )
 
-      if (
-        selectedPaymentMethod === 'card' &&
-        cardNumberDigits === '4000000000000002'
-      ) {
+      setPaymentResult(response)
+
+      if (response.status === 'declined') {
         setPaymentStatus('failure')
-        setPaymentMessage(
-          'O cartão foi recusado pela instituição financeira. Confira os dados ou tente outro cartão. Nenhuma cobrança foi feita.',
-        )
+        setPaymentMessage(response.message)
         return
       }
 
       setPaymentStatus('success')
       setPaymentMessage(
-        `Pedido de demonstração confirmado no valor de ${formatCurrency(orderTotal)} via ${
-          selectedPaymentMethod === 'pix' ? 'Pix' : 'cartão de crédito'
+        `Pedido de demonstração confirmado no valor de ${formatCurrency(response.amount)} via ${
+          response.method === 'pix' ? 'Pix' : 'cartão de crédito'
         }. Nenhum pagamento real foi feito.`,
       )
-    }, 1800)
+    } catch (error) {
+      // O cancelamento já mostrou sua própria mensagem.
+      if (isMockPaymentCancelled(error)) {
+        return
+      }
+
+      setPaymentStatus('failure')
+      setPaymentMessage(
+        'Não foi possível processar o pagamento agora. Tente novamente em alguns instantes. Nenhuma cobrança foi feita.',
+      )
+      setPaymentResult(null)
+    } finally {
+      if (paymentAbortControllerRef.current === abortController) {
+        paymentAbortControllerRef.current = null
+      }
+    }
   }
 
   return (
@@ -841,6 +876,50 @@ export default function App() {
             </strong>
 
             <p>{paymentMessage}</p>
+
+            {paymentResult && (
+              <dl className="payment-details">
+                <div>
+                  <dt>Transação</dt>
+                  <dd>
+                    <code>{paymentResult.transactionId}</code>
+                  </dd>
+                </div>
+
+                <div>
+                  <dt>Forma de pagamento</dt>
+                  <dd>
+                    {paymentResult.method === 'pix'
+                      ? 'Pix'
+                      : `Cartão final ${paymentResult.cardLast4 ?? '----'}`}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt>Valor</dt>
+                  <dd>{formatCurrency(paymentResult.amount)}</dd>
+                </div>
+              </dl>
+            )}
+
+            {paymentResult?.status === 'approved' &&
+              paymentResult.pixCode && (
+                <>
+                  <code className="payment-code">
+                    {paymentResult.pixCode}
+                  </code>
+
+                  <button
+                    type="button"
+                    className="secondary-action"
+                    onClick={copyPixCode}
+                  >
+                    {pixCodeCopied
+                      ? 'Código copiado'
+                      : 'Copiar código Pix de demonstração'}
+                  </button>
+                </>
+              )}
 
             {isProcessing && (
               <button

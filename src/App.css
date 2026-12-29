@@ -249,6 +249,40 @@
   color: #92400e;
 }
 
+/* Detalhes da transação retornados pelo mock. */
+.payment-details {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+}
+
+.payment-details div {
+  display: grid;
+  gap: 2px;
+}
+
+.payment-details dt {
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.payment-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Código Pix de demonstração. */
+.payment-code {
+  display: block;
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 65%);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
 /* Ação secundária exibida dentro do resultado do pagamento. */
 .summary .secondary-action {
   margin-top: 14px;
