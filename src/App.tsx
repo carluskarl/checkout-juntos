@@ -1,12 +1,21 @@
 import './App.css'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 
+/*
+ * Checkout de demonstração.
+ *
+ * O pagamento é simulado no navegador apenas para demonstrar o fluxo.
+ * Nenhuma cobrança real é feita e nenhum dado de cartão deve ser usado.
+ */
+
+// Produto fixo usado para demonstrar o fluxo de compra.
 const product = {
   name: 'Fone de ouvido Bluetooth',
   description: 'Som imersivo e bateria de longa duração',
   price: 199.99,
 }
 
+// Formatador criado uma única vez e reutilizado em toda a tela.
 const currencyFormatter = new Intl.NumberFormat('pt-BR', {
   style: 'currency',
   currency: 'BRL',
@@ -16,6 +25,12 @@ function formatCurrency(value: number) {
   return currencyFormatter.format(value)
 }
 
+/*
+ * Máscaras de entrada.
+ *
+ * Elas organizam o valor enquanto a pessoa digita.
+ * A conferência final continua sendo feita pela validação do formulário.
+ */
 function formatPostalCode(value: string) {
   const digits = value.replace(/\D/g, '').slice(0, 8)
 
@@ -45,6 +60,7 @@ function formatCardCvc(value: string) {
   return value.replace(/\D/g, '').slice(0, 4)
 }
 
+// Cada campo pode ter uma mensagem de erro ou ficar sem erro.
 type FormErrors = {
   customerName?: string
   customerEmail?: string
@@ -58,6 +74,20 @@ type FormErrors = {
   cardCvc?: string
 }
 
+// O pagamento fica em apenas um destes estados por vez.
+type PaymentStatus =
+  | 'idle'
+  | 'processing'
+  | 'success'
+  | 'failure'
+  | 'cancelled'
+
+/*
+ * Regras de validação de cada campo.
+ *
+ * A mesma função é usada durante a digitação e no envio,
+ * para a regra existir em um único lugar.
+ */
 function getFieldError(
   field: keyof FormErrors,
   value: string,
@@ -150,8 +180,10 @@ function getFieldError(
 }
 
 export default function App() {
+  // Quantidade do produto.
   const [quantity, setQuantity] = useState(1)
 
+  // Dados de entrega.
   const [customerName, setCustomerName] = useState('')
   const [customerEmail, setCustomerEmail] = useState('')
   const [postalCode, setPostalCode] = useState('')
@@ -159,27 +191,65 @@ export default function App() {
   const [city, setCity] = useState('')
   const [addressState, setAddressState] = useState('')
 
+  // Forma de pagamento e dados do cartão de demonstração.
   const [paymentMethod, setPaymentMethod] = useState<'pix' | 'card'>('pix')
   const [cardNumber, setCardNumber] = useState('')
   const [cardName, setCardName] = useState('')
   const [cardExpiry, setCardExpiry] = useState('')
   const [cardCvc, setCardCvc] = useState('')
 
+  // Erros do formulário e resultado do pagamento.
   const [errors, setErrors] = useState<FormErrors>({})
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('idle')
+  const [paymentMessage, setPaymentMessage] = useState('')
 
+  // Guarda o temporizador da simulação para poder cancelá-lo.
+  const paymentTimeoutRef = useRef<number | null>(null)
+
+  // Valores calculados a partir da quantidade escolhida.
   const shippingPrice = 19.9
   const subtotal = product.price * quantity
   const total = subtotal + shippingPrice
+  const isProcessing = paymentStatus === 'processing'
+  const isPaymentLocked = isProcessing || paymentStatus === 'success'
 
+  // Limpa o temporizador se a tela for fechada durante o processamento.
+  useEffect(() => {
+    return () => {
+      if (paymentTimeoutRef.current !== null) {
+        window.clearTimeout(paymentTimeoutRef.current)
+      }
+    }
+  }, [])
+
+  // Remove um aviso antigo quando a pessoa altera os dados.
+  function clearPaymentFeedback() {
+    if (paymentStatus === 'failure' || paymentStatus === 'cancelled') {
+      setPaymentStatus('idle')
+      setPaymentMessage('')
+    }
+  }
+
+  // A quantidade fica sempre entre 1 e 10.
   function decreaseQuantity() {
+    clearPaymentFeedback()
     setQuantity((currentQuantity) => Math.max(1, currentQuantity - 1))
   }
 
   function increaseQuantity() {
+    clearPaymentFeedback()
     setQuantity((currentQuantity) => Math.min(10, currentQuantity + 1))
   }
 
+  /*
+   * Valida o campo durante a digitação.
+   *
+   * O valor novo é recebido por parâmetro porque o estado
+   * ainda não foi atualizado neste momento.
+   */
   function updateFieldError(field: keyof FormErrors, value: string) {
+    clearPaymentFeedback()
+
     const message = getFieldError(field, value)
 
     setErrors((currentErrors) => {
@@ -196,8 +266,10 @@ export default function App() {
   }
 
   function handlePaymentMethodChange(method: 'pix' | 'card') {
+    clearPaymentFeedback()
     setPaymentMethod(method)
 
+    // Quem escolhe Pix não deve continuar vendo erros do cartão.
     if (method === 'pix') {
       setErrors((currentErrors) => {
         const nextErrors = { ...currentErrors }
@@ -210,8 +282,50 @@ export default function App() {
     }
   }
 
+  function cancelPayment() {
+    // Impede que o sucesso da simulação apareça depois do cancelamento.
+    if (paymentTimeoutRef.current !== null) {
+      window.clearTimeout(paymentTimeoutRef.current)
+      paymentTimeoutRef.current = null
+    }
+
+    setPaymentStatus('cancelled')
+    setPaymentMessage(
+      'O pagamento foi cancelado e nenhuma cobrança foi feita.',
+    )
+  }
+
+  // Volta todos os campos para o estado inicial.
+  function resetCheckout() {
+    if (paymentTimeoutRef.current !== null) {
+      window.clearTimeout(paymentTimeoutRef.current)
+      paymentTimeoutRef.current = null
+    }
+
+    setQuantity(1)
+    setCustomerName('')
+    setCustomerEmail('')
+    setPostalCode('')
+    setStreetAddress('')
+    setCity('')
+    setAddressState('')
+    setPaymentMethod('pix')
+    setCardNumber('')
+    setCardName('')
+    setCardExpiry('')
+    setCardCvc('')
+    setErrors({})
+    setPaymentStatus('idle')
+    setPaymentMessage('')
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
+    // Evita envio duplicado durante o processamento ou após a aprovação.
+    if (isProcessing || paymentStatus === 'success') {
+      return
+    }
 
     const values: Record<keyof FormErrors, string> = {
       customerName,
@@ -226,6 +340,7 @@ export default function App() {
       cardCvc,
     }
 
+    // Os campos do cartão só são validados quando ele é a forma escolhida.
     const fieldsToValidate: Array<keyof FormErrors> = [
       'customerName',
       'customerEmail',
@@ -269,6 +384,7 @@ export default function App() {
         (field) => newErrors[field],
       )
 
+      // Leva a pessoa direto para o primeiro campo que precisa de correção.
       if (firstErrorField) {
         document.getElementById(fieldIds[firstErrorField])?.focus()
       }
@@ -276,13 +392,52 @@ export default function App() {
       return
     }
 
-    // O pagamento entra aqui na etapa 5.
+    // Guarda os dados deste pedido antes de iniciar a simulação.
+    const selectedPaymentMethod = paymentMethod
+    const orderTotal = total
+    const cardNumberDigits = cardNumber.replace(/\D/g, '')
+
+    setPaymentStatus('processing')
+    setPaymentMessage(
+      selectedPaymentMethod === 'pix'
+        ? 'Gerando a cobrança Pix de demonstração...'
+        : 'Enviando o pagamento de demonstração...',
+    )
+
+    /*
+     * Simula o tempo de resposta de uma gateway de pagamento.
+     *
+     * O cartão 4000 0000 0000 0002 representa uma recusa.
+     * Os demais pagamentos válidos são aprovados nesta demonstração.
+     */
+    paymentTimeoutRef.current = window.setTimeout(() => {
+      paymentTimeoutRef.current = null
+
+      if (
+        selectedPaymentMethod === 'card' &&
+        cardNumberDigits === '4000000000000002'
+      ) {
+        setPaymentStatus('failure')
+        setPaymentMessage(
+          'O cartão foi recusado pela instituição financeira. Confira os dados ou tente outro cartão. Nenhuma cobrança foi feita.',
+        )
+        return
+      }
+
+      setPaymentStatus('success')
+      setPaymentMessage(
+        `Pedido de demonstração confirmado no valor de ${formatCurrency(orderTotal)} via ${
+          selectedPaymentMethod === 'pix' ? 'Pix' : 'cartão de crédito'
+        }. Nenhum pagamento real foi feito.`,
+      )
+    }, 1800)
   }
 
   return (
     <div className="App">
       <h1>Minha loja</h1>
 
+      {/* Produto e controle de quantidade */}
       <section className="product">
         <h2>{product.name}</h2>
         <p>{product.description}</p>
@@ -292,7 +447,7 @@ export default function App() {
           <button
             type="button"
             onClick={decreaseQuantity}
-            disabled={quantity === 1}
+            disabled={quantity === 1 || isPaymentLocked}
             aria-label="Diminuir quantidade"
           >
             -
@@ -303,7 +458,7 @@ export default function App() {
           <button
             type="button"
             onClick={increaseQuantity}
-            disabled={quantity === 10}
+            disabled={quantity === 10 || isPaymentLocked}
             aria-label="Aumentar quantidade"
           >
             +
@@ -311,6 +466,7 @@ export default function App() {
         </div>
       </section>
 
+      {/* Dados de entrega e pagamento */}
       <section className="checkout">
         <h2>Dados para entrega</h2>
 
@@ -328,6 +484,7 @@ export default function App() {
               }}
               autoComplete="name"
               placeholder="Seu nome completo"
+              disabled={isPaymentLocked}
               aria-invalid={Boolean(errors.customerName)}
               aria-describedby={
                 errors.customerName ? 'customer-name-error' : undefined
@@ -353,6 +510,7 @@ export default function App() {
               }}
               autoComplete="email"
               placeholder="Seu e-mail"
+              disabled={isPaymentLocked}
               aria-invalid={Boolean(errors.customerEmail)}
               aria-describedby={
                 errors.customerEmail ? 'customer-email-error' : undefined
@@ -381,6 +539,7 @@ export default function App() {
               inputMode="numeric"
               maxLength={9}
               placeholder="00000-000"
+              disabled={isPaymentLocked}
               aria-invalid={Boolean(errors.postalCode)}
               aria-describedby={
                 errors.postalCode ? 'postal-code-error' : undefined
@@ -406,6 +565,7 @@ export default function App() {
               }}
               autoComplete="street-address"
               placeholder="Rua e número"
+              disabled={isPaymentLocked}
               aria-invalid={Boolean(errors.streetAddress)}
               aria-describedby={
                 errors.streetAddress ? 'street-address-error' : undefined
@@ -431,6 +591,7 @@ export default function App() {
               }}
               autoComplete="address-level2"
               placeholder="Sua cidade"
+              disabled={isPaymentLocked}
               aria-invalid={Boolean(errors.city)}
               aria-describedby={errors.city ? 'city-error' : undefined}
             />
@@ -456,6 +617,7 @@ export default function App() {
               autoComplete="address-level1"
               maxLength={2}
               placeholder="UF"
+              disabled={isPaymentLocked}
               aria-invalid={Boolean(errors.addressState)}
               aria-describedby={
                 errors.addressState ? 'address-state-error' : undefined
@@ -468,6 +630,7 @@ export default function App() {
             )}
           </div>
 
+          {/* Escolha da forma de pagamento */}
           <fieldset className="payment-methods">
             <legend>Forma de pagamento</legend>
 
@@ -478,6 +641,7 @@ export default function App() {
                 value="pix"
                 checked={paymentMethod === 'pix'}
                 onChange={() => handlePaymentMethodChange('pix')}
+                disabled={isPaymentLocked}
               />
               Pix
             </label>
@@ -489,11 +653,13 @@ export default function App() {
                 value="card"
                 checked={paymentMethod === 'card'}
                 onChange={() => handlePaymentMethodChange('card')}
+                disabled={isPaymentLocked}
               />
               Cartão de crédito
             </label>
           </fieldset>
 
+          {/* Conteúdo exibido conforme a forma de pagamento */}
           {paymentMethod === 'pix' ? (
             <p className="payment-note">
               O código Pix será gerado na confirmação do pedido. Ambiente de
@@ -517,6 +683,7 @@ export default function App() {
                   inputMode="numeric"
                   maxLength={19}
                   placeholder="0000 0000 0000 0000"
+                  disabled={isPaymentLocked}
                   aria-invalid={Boolean(errors.cardNumber)}
                   aria-describedby={
                     errors.cardNumber ? 'card-number-error' : undefined
@@ -542,6 +709,7 @@ export default function App() {
                   }}
                   autoComplete="off"
                   placeholder="Nome do titular"
+                  disabled={isPaymentLocked}
                   aria-invalid={Boolean(errors.cardName)}
                   aria-describedby={
                     errors.cardName ? 'card-name-error' : undefined
@@ -570,6 +738,7 @@ export default function App() {
                   inputMode="numeric"
                   maxLength={5}
                   placeholder="MM/AA"
+                  disabled={isPaymentLocked}
                   aria-invalid={Boolean(errors.cardExpiry)}
                   aria-describedby={
                     errors.cardExpiry ? 'card-expiry-error' : undefined
@@ -598,6 +767,7 @@ export default function App() {
                   inputMode="numeric"
                   maxLength={4}
                   placeholder="123"
+                  disabled={isPaymentLocked}
                   aria-invalid={Boolean(errors.cardCvc)}
                   aria-describedby={
                     errors.cardCvc ? 'card-cvc-error' : undefined
@@ -609,11 +779,17 @@ export default function App() {
                   </p>
                 )}
               </div>
+
+              <p className="payment-note">
+                Cartões de teste da demonstração: 4242 4242 4242 4242 aprova
+                e 4000 0000 0000 0002 recusa. Não use um cartão real.
+              </p>
             </>
           )}
         </form>
       </section>
 
+      {/* Resumo, botão principal e resultado do pagamento */}
       <aside className="summary" aria-labelledby="summary-title">
         <h2 id="summary-title">Resumo do pedido</h2>
 
@@ -636,9 +812,57 @@ export default function App() {
           </div>
         </dl>
 
-        <button type="submit" form="checkout-form">
-          Continuar para pagamento
+        <button
+          type="submit"
+          form="checkout-form"
+          disabled={isProcessing || paymentStatus === 'success'}
+        >
+          {paymentStatus === 'processing'
+            ? 'Processando pagamento...'
+            : paymentStatus === 'success'
+              ? 'Pagamento confirmado'
+              : paymentStatus === 'failure' ||
+                  paymentStatus === 'cancelled'
+                ? 'Tentar novamente'
+                : 'Continuar para pagamento'}
         </button>
+
+        {paymentStatus !== 'idle' && (
+          <div
+            className={`payment-feedback payment-feedback--${paymentStatus}`}
+            role="status"
+            aria-live="polite"
+          >
+            <strong>
+              {paymentStatus === 'processing' && 'Processando pagamento'}
+              {paymentStatus === 'success' && 'Pagamento aprovado'}
+              {paymentStatus === 'failure' && 'Pagamento não aprovado'}
+              {paymentStatus === 'cancelled' && 'Pagamento cancelado'}
+            </strong>
+
+            <p>{paymentMessage}</p>
+
+            {isProcessing && (
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={cancelPayment}
+              >
+                Cancelar pagamento
+              </button>
+            )}
+
+            {paymentStatus === 'success' && (
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={resetCheckout}
+              >
+                Fazer novo pedido
+              </button>
+            )}
+          </div>
+        )}
       </aside>
     </div>
   )

@@ -1,3 +1,4 @@
+/* Layout principal em duas colunas. */
 .App {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(280px, 0.8fr);
@@ -12,6 +13,7 @@
   margin: 0;
 }
 
+/* Cartões principais da página. */
 .product,
 .summary,
 .checkout {
@@ -28,6 +30,7 @@
   margin-top: 0;
 }
 
+/* Produto e quantidade. */
 .price {
   margin: 24px 0;
   font-size: 1.5rem;
@@ -68,6 +71,7 @@
   text-align: center;
 }
 
+/* Resumo fixo ao lado do formulário em telas maiores. */
 .summary {
   grid-column: 2;
   grid-row: 2 / span 2;
@@ -109,6 +113,7 @@
   font-weight: 700;
 }
 
+/* Botões do resumo do pedido. */
 .summary button {
   width: 100%;
   margin-top: 22px;
@@ -122,10 +127,16 @@
   transition: background 0.2s ease;
 }
 
-.summary button:hover {
+.summary button:hover:not(:disabled) {
   background: #1d4ed8;
 }
 
+.summary button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Formulário de entrega e pagamento. */
 .checkout {
   grid-column: 1;
 }
@@ -158,6 +169,12 @@
   outline: 3px solid #dbeafe;
 }
 
+.field input:disabled {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+/* Opções de Pix e cartão. */
 .payment-methods {
   display: grid;
   gap: 12px;
@@ -185,6 +202,7 @@
   accent-color: #2563eb;
 }
 
+/* Avisos informativos do pagamento. */
 .payment-note {
   margin: 0;
   padding: 14px;
@@ -194,11 +212,62 @@
   line-height: 1.5;
 }
 
+/* Resultado do pagamento conforme o estado atual. */
+.payment-feedback {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid;
+  border-radius: 14px;
+  line-height: 1.5;
+}
+
+.payment-feedback p {
+  margin: 6px 0 0;
+}
+
+.payment-feedback--processing {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1e40af;
+}
+
+.payment-feedback--success {
+  border-color: #86efac;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.payment-feedback--failure {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.payment-feedback--cancelled {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+/* Ação secundária exibida dentro do resultado do pagamento. */
+.summary .secondary-action {
+  margin-top: 14px;
+  border: 1px solid #93c5fd;
+  background: #ffffff;
+  color: #1d4ed8;
+}
+
+.summary .secondary-action:hover:not(:disabled) {
+  background: #dbeafe;
+}
+
+/* Foco visível para navegação pelo teclado. */
 button:focus-visible {
   outline: 3px solid #93c5fd;
   outline-offset: 2px;
 }
 
+/* Em telas menores, os cartões ficam um abaixo do outro. */
 @media (max-width: 760px) {
   .App {
     grid-template-columns: 1fr;
@@ -222,6 +291,7 @@ button:focus-visible {
   }
 }
 
+/* Mensagens e destaque dos campos inválidos. */
 .field-error {
   margin: 0;
   color: #b91c1c;
