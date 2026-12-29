@@ -11,6 +11,8 @@
 .App h1 {
   grid-column: 1 / -1;
   margin: 0;
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.1;
 }
 
 /* Cartões principais da página. */
@@ -33,6 +35,7 @@
 /* Produto e quantidade. */
 .price {
   margin: 24px 0;
+  color: #1d4ed8;
   font-size: 1.5rem;
   font-weight: 700;
 }
@@ -45,7 +48,7 @@
 
 .quantity button {
   width: 44px;
-  height: 40px;
+  height: 44px;
   border: 0;
   border-radius: 12px;
   background: #2563eb;
@@ -116,6 +119,7 @@
 /* Botões do resumo do pedido. */
 .summary button {
   width: 100%;
+  min-height: 52px;
   margin-top: 22px;
   padding: 14px 20px;
   border: 0;
@@ -157,16 +161,25 @@
 
 .field input {
   width: 100%;
+  min-height: 48px;
   padding: 12px 14px;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
   background: #ffffff;
   font: inherit;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.field input:hover:not(:disabled) {
+  border-color: #94a3b8;
 }
 
 .field input:focus {
   border-color: #2563eb;
-  outline: 3px solid #dbeafe;
+  outline: none;
+  box-shadow: 0 0 0 3px #dbeafe;
 }
 
 .field input:disabled {
@@ -177,6 +190,7 @@
 /* Opções de Pix e cartão. */
 .payment-methods {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin: 0;
   padding: 16px;
@@ -193,7 +207,25 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 52px;
+  padding: 12px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
   cursor: pointer;
+  font-weight: 600;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.payment-methods label:hover {
+  border-color: #93c5fd;
+}
+
+.payment-methods label:has(input:checked) {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1e40af;
 }
 
 .payment-methods input {
@@ -301,17 +333,25 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-/* Em telas menores, os cartões ficam um abaixo do outro. */
-@media (max-width: 760px) {
+/* Ajustes para telas médias. */
+@media (max-width: 900px) {
   .App {
-    grid-template-columns: 1fr;
-    margin: 24px auto;
+    grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
+    gap: 18px;
   }
 
   .product,
   .summary,
   .checkout {
     padding: 22px;
+  }
+}
+
+/* Em telas menores, os cartões ficam um abaixo do outro. */
+@media (max-width: 760px) {
+  .App {
+    grid-template-columns: 1fr;
+    margin: 24px auto;
   }
 
   .checkout {
@@ -325,6 +365,39 @@ button:focus-visible {
   }
 }
 
+/* Ajustes finais para celulares estreitos. */
+@media (max-width: 480px) {
+  .App {
+    width: calc(100% - 20px);
+    margin: 20px auto;
+  }
+
+  .product,
+  .summary,
+  .checkout {
+    padding: 18px;
+    border-radius: 14px;
+  }
+
+  .payment-methods {
+    grid-template-columns: 1fr;
+  }
+
+  .summary button {
+    min-height: 56px;
+  }
+}
+
+/* Respeita quem prefere menos movimento na tela. */
+@media (prefers-reduced-motion: reduce) {
+  .quantity button,
+  .summary button,
+  .field input,
+  .payment-methods label {
+    transition: none;
+  }
+}
+
 /* Mensagens e destaque dos campos inválidos. */
 .field-error {
   margin: 0;
@@ -334,4 +407,8 @@ button:focus-visible {
 
 .field input[aria-invalid='true'] {
   border-color: #dc2626;
+}
+
+.field input[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 3px #fee2e2;
 }
