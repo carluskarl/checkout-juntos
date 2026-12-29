@@ -5,6 +5,11 @@ import {
   processMockPayment,
   type MockPaymentResponse,
 } from './services/mockPaymentGateway'
+import { lookupAddressByPostalCode } from './services/addressLookup'
+import {
+  BRAZILIAN_STATES,
+  fetchCitiesByState,
+} from './services/locationLookup'
 
 /*
  * Checkout de demonstração.
@@ -71,6 +76,8 @@ type FormErrors = {
   customerEmail?: string
   postalCode?: string
   streetAddress?: string
+  streetNumber?: string
+  neighborhood?: string
   city?: string
   addressState?: string
   cardNumber?: string
@@ -86,6 +93,9 @@ type PaymentStatus =
   | 'success'
   | 'failure'
   | 'cancelled'
+
+// Estado da busca automática de endereço pelo CEP.
+type AddressLookupStatus = 'idle' | 'loading' | 'success' | 'error'
 
 /*
  * Regras de validação de cada campo.
@@ -122,18 +132,30 @@ function getFieldError(
     }
 
     case 'streetAddress':
-      if (value.trim().length < 5) {
-        return 'Informe seu endereço com rua e número.'
+      if (value.trim().length < 3) {
+        return 'Informe o nome da rua.'
+      }
+      return undefined
+
+    case 'streetNumber':
+      if (!value.trim()) {
+        return 'Informe o número do endereço.'
+      }
+      return undefined
+
+    case 'neighborhood':
+      if (value.trim().length < 2) {
+        return 'Informe o bairro.'
       }
       return undefined
 
     case 'city':
-      if (!value.trim()) return 'Informe sua cidade.'
+      if (!value.trim()) return 'Selecione sua cidade.'
       return undefined
 
     case 'addressState':
       if (!/^[A-Z]{2}$/.test(value.trim())) {
-        return 'Informe a sigla do estado, como RJ.'
+        return 'Selecione seu estado.'
       }
       return undefined
 
@@ -193,8 +215,17 @@ export default function App() {
   const [customerEmail, setCustomerEmail] = useState('')
   const [postalCode, setPostalCode] = useState('')
   const [streetAddress, setStreetAddress] = useState('')
+  const [streetNumber, setStreetNumber] = useState('')
+  const [neighborhood, setNeighborhood] = useState('')
   const [city, setCity] = useState('')
   const [addressState, setAddressState] = useState('')
+  const [addressLookupStatus, setAddressLookupStatus] =
+    useState<AddressLookupStatus>('idle')
+
+  // Cidades do estado selecionado, vindas do IBGE.
+  const [cities, setCities] = useState<string[]>([])
+  const [citiesLoading, setCitiesLoading] = useState(false)
+  const [citiesError, setCitiesError] = useState(false)
 
   // Forma de pagamento e dados do cartão de demonstração.
   const [paymentMethod, setPaymentMethod] = useState<'pix' | 'card'>('pix')
@@ -227,6 +258,135 @@ export default function App() {
       paymentAbortControllerRef.current?.abort()
     }
   }, [])
+
+  /*
+   * Busca o endereço quando o CEP fica completo.
+   *
+   * Se a pessoa alterar o CEP durante a busca,
+   * a consulta anterior é cancelada.
+   */
+  useEffect(() => {
+    const digits = postalCode.replace(/\D/g, '')
+
+    if (digits.length !== 8) {
+      setAddressLookupStatus('idle')
+      return
+    }
+
+    const abortController = new AbortController()
+
+    setAddressLookupStatus('loading')
+
+    lookupAddressByPostalCode(postalCode, abortController.signal)
+      .then((result) => {
+        if (abortController.signal.aborted) {
+          return
+        }
+
+        if (!result) {
+          setAddressLookupStatus('error')
+          return
+        }
+
+        if (result.street) {
+          setStreetAddress(result.street)
+        }
+
+        if (result.neighborhood) {
+          setNeighborhood(result.neighborhood)
+        }
+
+        if (result.city) {
+          setCity(result.city)
+        }
+
+        if (result.state) {
+          setAddressState(result.state)
+        }
+
+        // Os campos preenchidos automaticamente deixam de ter erro.
+        setErrors((currentErrors) => {
+          const nextErrors = { ...currentErrors }
+
+          if (result.street) delete nextErrors.streetAddress
+          if (result.neighborhood) delete nextErrors.neighborhood
+          if (result.city) delete nextErrors.city
+          if (result.state) delete nextErrors.addressState
+
+          return nextErrors
+        })
+
+        setAddressLookupStatus('success')
+
+        // Depois do preenchimento, o próximo dado necessário é o número.
+        if (result.street) {
+          window.setTimeout(() => {
+            document.getElementById('street-number')?.focus()
+          }, 0)
+        }
+      })
+      .catch((error: unknown) => {
+        if (
+          error instanceof DOMException &&
+          error.name === 'AbortError'
+        ) {
+          return
+        }
+
+        setAddressLookupStatus('error')
+      })
+
+    return () => {
+      abortController.abort()
+    }
+  }, [postalCode])
+
+  /*
+   * Carrega as cidades sempre que o estado muda,
+   * seja pela seleção manual ou pelo preenchimento via CEP.
+   */
+  useEffect(() => {
+    if (!addressState) {
+      setCities([])
+      setCitiesLoading(false)
+      setCitiesError(false)
+      return
+    }
+
+    const abortController = new AbortController()
+
+    setCitiesLoading(true)
+    setCitiesError(false)
+
+    fetchCitiesByState(addressState, abortController.signal)
+      .then((cityNames) => {
+        if (abortController.signal.aborted) {
+          return
+        }
+
+        setCities(cityNames)
+      })
+      .catch((error: unknown) => {
+        if (
+          error instanceof DOMException &&
+          error.name === 'AbortError'
+        ) {
+          return
+        }
+
+        setCities([])
+        setCitiesError(true)
+      })
+      .finally(() => {
+        if (!abortController.signal.aborted) {
+          setCitiesLoading(false)
+        }
+      })
+
+    return () => {
+      abortController.abort()
+    }
+  }, [addressState])
 
   // Remove um aviso antigo quando a pessoa altera os dados.
   function clearPaymentFeedback() {
@@ -273,6 +433,20 @@ export default function App() {
     })
   }
 
+  // Ao trocar o estado manualmente, a cidade anterior não vale mais.
+  function handleAddressStateChange(stateCode: string) {
+    clearPaymentFeedback()
+    setAddressState(stateCode)
+    setCity('')
+    updateFieldError('addressState', stateCode)
+
+    setErrors((currentErrors) => {
+      const nextErrors = { ...currentErrors }
+      delete nextErrors.city
+      return nextErrors
+    })
+  }
+
   function handlePaymentMethodChange(method: 'pix' | 'card') {
     clearPaymentFeedback()
     setPaymentMethod(method)
@@ -312,8 +486,14 @@ export default function App() {
     setCustomerEmail('')
     setPostalCode('')
     setStreetAddress('')
+    setStreetNumber('')
+    setNeighborhood('')
     setCity('')
     setAddressState('')
+    setAddressLookupStatus('idle')
+    setCities([])
+    setCitiesLoading(false)
+    setCitiesError(false)
     setPaymentMethod('pix')
     setCardNumber('')
     setCardName('')
@@ -353,6 +533,8 @@ export default function App() {
       customerEmail,
       postalCode,
       streetAddress,
+      streetNumber,
+      neighborhood,
       city,
       addressState,
       cardNumber,
@@ -367,8 +549,10 @@ export default function App() {
       'customerEmail',
       'postalCode',
       'streetAddress',
-      'city',
+      'streetNumber',
+      'neighborhood',
       'addressState',
+      'city',
     ]
 
     if (paymentMethod === 'card') {
@@ -393,6 +577,8 @@ export default function App() {
         customerEmail: 'customer-email',
         postalCode: 'postal-code',
         streetAddress: 'street-address',
+        streetNumber: 'street-number',
+        neighborhood: 'neighborhood',
         city: 'city',
         addressState: 'address-state',
         cardNumber: 'card-number',
@@ -585,10 +771,24 @@ export default function App() {
                 {errors.postalCode}
               </p>
             )}
+
+            {addressLookupStatus !== 'idle' && (
+              <p
+                className={`address-lookup-status address-lookup-status--${addressLookupStatus}`}
+                aria-live="polite"
+              >
+                {addressLookupStatus === 'loading' &&
+                  'Buscando endereço pelo CEP...'}
+                {addressLookupStatus === 'success' &&
+                  'Endereço preenchido automaticamente. Confira os dados e informe o número.'}
+                {addressLookupStatus === 'error' &&
+                  'Não foi possível buscar esse CEP. Você pode preencher o endereço manualmente.'}
+              </p>
+            )}
           </div>
 
           <div className="field">
-            <label htmlFor="street-address">Endereço</label>
+            <label htmlFor="street-address">Rua</label>
             <input
               id="street-address"
               name="streetAddress"
@@ -599,7 +799,7 @@ export default function App() {
                 updateFieldError('streetAddress', event.target.value)
               }}
               autoComplete="street-address"
-              placeholder="Rua e número"
+              placeholder="Nome da rua"
               disabled={isPaymentLocked}
               aria-invalid={Boolean(errors.streetAddress)}
               aria-describedby={
@@ -614,53 +814,151 @@ export default function App() {
           </div>
 
           <div className="field">
-            <label htmlFor="city">Cidade</label>
+            <label htmlFor="street-number">Número</label>
             <input
-              id="city"
-              name="city"
+              id="street-number"
+              name="streetNumber"
               type="text"
-              value={city}
+              value={streetNumber}
               onChange={(event) => {
-                setCity(event.target.value)
-                updateFieldError('city', event.target.value)
+                setStreetNumber(event.target.value)
+                updateFieldError('streetNumber', event.target.value)
               }}
-              autoComplete="address-level2"
-              placeholder="Sua cidade"
+              autoComplete="off"
+              placeholder="Número ou S/N"
               disabled={isPaymentLocked}
-              aria-invalid={Boolean(errors.city)}
-              aria-describedby={errors.city ? 'city-error' : undefined}
+              aria-invalid={Boolean(errors.streetNumber)}
+              aria-describedby={
+                errors.streetNumber ? 'street-number-error' : undefined
+              }
             />
-            {errors.city && (
-              <p className="field-error" id="city-error">
-                {errors.city}
+            {errors.streetNumber && (
+              <p className="field-error" id="street-number-error">
+                {errors.streetNumber}
+              </p>
+            )}
+          </div>
+
+          <div className="field">
+            <label htmlFor="neighborhood">Bairro</label>
+            <input
+              id="neighborhood"
+              name="neighborhood"
+              type="text"
+              value={neighborhood}
+              onChange={(event) => {
+                setNeighborhood(event.target.value)
+                updateFieldError('neighborhood', event.target.value)
+              }}
+              autoComplete="address-level3"
+              placeholder="Seu bairro"
+              disabled={isPaymentLocked}
+              aria-invalid={Boolean(errors.neighborhood)}
+              aria-describedby={
+                errors.neighborhood ? 'neighborhood-error' : undefined
+              }
+            />
+            {errors.neighborhood && (
+              <p className="field-error" id="neighborhood-error">
+                {errors.neighborhood}
               </p>
             )}
           </div>
 
           <div className="field">
             <label htmlFor="address-state">Estado</label>
-            <input
+            <select
               id="address-state"
               name="addressState"
-              type="text"
               value={addressState}
-              onChange={(event) => {
-                const formattedValue = event.target.value.toUpperCase()
-                setAddressState(formattedValue)
-                updateFieldError('addressState', formattedValue)
-              }}
+              onChange={(event) =>
+                handleAddressStateChange(event.target.value)
+              }
               autoComplete="address-level1"
-              maxLength={2}
-              placeholder="UF"
               disabled={isPaymentLocked}
               aria-invalid={Boolean(errors.addressState)}
               aria-describedby={
                 errors.addressState ? 'address-state-error' : undefined
               }
-            />
+            >
+              <option value="">Selecione o estado</option>
+              {BRAZILIAN_STATES.map((state) => (
+                <option key={state.code} value={state.code}>
+                  {state.code} · {state.name}
+                </option>
+              ))}
+            </select>
             {errors.addressState && (
               <p className="field-error" id="address-state-error">
                 {errors.addressState}
+              </p>
+            )}
+          </div>
+
+          <div className="field">
+            <label htmlFor="city">Cidade</label>
+
+            {citiesError ? (
+              <input
+                id="city"
+                name="city"
+                type="text"
+                value={city}
+                onChange={(event) => {
+                  setCity(event.target.value)
+                  updateFieldError('city', event.target.value)
+                }}
+                autoComplete="address-level2"
+                placeholder="Digite sua cidade"
+                disabled={isPaymentLocked}
+                aria-invalid={Boolean(errors.city)}
+                aria-describedby={errors.city ? 'city-error' : undefined}
+              />
+            ) : (
+              <select
+                id="city"
+                name="city"
+                value={city}
+                onChange={(event) => {
+                  setCity(event.target.value)
+                  updateFieldError('city', event.target.value)
+                }}
+                autoComplete="address-level2"
+                disabled={isPaymentLocked || !addressState || citiesLoading}
+                aria-invalid={Boolean(errors.city)}
+                aria-describedby={errors.city ? 'city-error' : undefined}
+              >
+                <option value="">
+                  {!addressState
+                    ? 'Selecione primeiro o estado'
+                    : citiesLoading
+                      ? 'Carregando cidades...'
+                      : 'Selecione a cidade'}
+                </option>
+
+                {/* Mantém a cidade do CEP visível enquanto a lista carrega. */}
+                {city && !cities.includes(city) && (
+                  <option value={city}>{city}</option>
+                )}
+
+                {cities.map((cityName) => (
+                  <option key={cityName} value={cityName}>
+                    {cityName}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {citiesError && (
+              <p className="address-lookup-status address-lookup-status--success">
+                Não foi possível carregar a lista de cidades. Digite a sua
+                manualmente.
+              </p>
+            )}
+
+            {errors.city && (
+              <p className="field-error" id="city-error">
+                {errors.city}
               </p>
             )}
           </div>
@@ -943,6 +1241,14 @@ export default function App() {
           </div>
         )}
       </aside>
+
+      {/* Rodapé com a identificação do projeto. */}
+      <footer className="site-footer">
+        <p>
+          Minha Loja · © 2026 Carlos Karl · Teste técnico para a vaga de
+          Desenvolvedor Front-end Júnior na Juntos se Faz
+        </p>
+      </footer>
     </div>
   )
 }

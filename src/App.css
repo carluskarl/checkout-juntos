@@ -159,7 +159,8 @@
   font-weight: 600;
 }
 
-.field input {
+.field input,
+.field select {
   width: 100%;
   min-height: 48px;
   padding: 12px 14px;
@@ -172,19 +173,49 @@
     box-shadow 0.2s ease;
 }
 
-.field input:hover:not(:disabled) {
+.field input:hover:not(:disabled),
+.field select:hover:not(:disabled) {
   border-color: #94a3b8;
 }
 
-.field input:focus {
+.field input:focus,
+.field select:focus {
   border-color: #2563eb;
   outline: none;
   box-shadow: 0 0 0 3px #dbeafe;
 }
 
-.field input:disabled {
+.field input:disabled,
+.field select:disabled {
   background: #f1f5f9;
   color: #64748b;
+}
+
+/* Mensagem da busca automática pelo CEP. */
+.address-lookup-status {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.address-lookup-status--loading {
+  background: #eff6ff;
+  color: #1e40af;
+}
+
+/* Sucesso fica como um aviso pequeno e discreto. */
+.address-lookup-status--success {
+  padding: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+.address-lookup-status--error {
+  background: #fffbeb;
+  color: #92400e;
 }
 
 /* Opções de Pix e cartão. */
@@ -327,6 +358,21 @@
   background: #dbeafe;
 }
 
+/* Rodapé com a identificação do projeto. */
+.site-footer {
+  grid-column: 1 / -1;
+  padding: 24px 16px 8px;
+  border-top: 1px solid #e3e7f0;
+  color: #64748b;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
 /* Foco visível para navegação pelo teclado. */
 button:focus-visible {
   outline: 3px solid #93c5fd;
@@ -386,6 +432,11 @@ button:focus-visible {
   .summary button {
     min-height: 56px;
   }
+
+  .site-footer {
+    padding-inline: 8px;
+    font-size: 0.85rem;
+  }
 }
 
 /* Respeita quem prefere menos movimento na tela. */
@@ -393,6 +444,7 @@ button:focus-visible {
   .quantity button,
   .summary button,
   .field input,
+  .field select,
   .payment-methods label {
     transition: none;
   }
@@ -405,10 +457,12 @@ button:focus-visible {
   font-size: 0.9rem;
 }
 
-.field input[aria-invalid='true'] {
+.field input[aria-invalid='true'],
+.field select[aria-invalid='true'] {
   border-color: #dc2626;
 }
 
-.field input[aria-invalid='true']:focus {
+.field input[aria-invalid='true']:focus,
+.field select[aria-invalid='true']:focus {
   box-shadow: 0 0 0 3px #fee2e2;
 }
