@@ -69,6 +69,8 @@
 }
 
 .summary {
+  grid-column: 2;
+  grid-row: 2 / span 2;
   position: sticky;
   top: 24px;
 }
@@ -214,6 +216,8 @@ button:focus-visible {
   }
 
   .summary {
+    grid-column: auto;
+    grid-row: auto;
     position: static;
   }
 }
