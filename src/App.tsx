@@ -1,5 +1,11 @@
 import './App.css'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from 'react'
 import {
   isMockPaymentCancelled,
   processMockPayment,
@@ -18,11 +24,51 @@ import {
  * Nenhuma cobrança real é feita e nenhum dado de cartão deve ser usado.
  */
 
+type Theme = 'light' | 'dark'
+
+// Na primeira visita, o tema acompanha a preferência do sistema.
+function getInitialTheme(): Theme {
+  try {
+    const savedTheme = window.localStorage.getItem('checkout-theme')
+
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      return savedTheme
+    }
+  } catch {
+    // Se o navegador bloquear o armazenamento, usa a preferência do sistema.
+  }
+
+  return window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light'
+}
+
+// Recupera o tamanho de fonte escolhido anteriormente.
+function getInitialFontScale() {
+  try {
+    const savedFontScale = Number(
+      window.localStorage.getItem('checkout-font-scale'),
+    )
+
+    if (savedFontScale >= 0.8 && savedFontScale <= 1.4) {
+      return savedFontScale
+    }
+  } catch {
+    // Se o navegador bloquear o armazenamento, usa o tamanho padrão.
+  }
+
+  return 1
+}
+
 // Produto fixo usado para demonstrar o fluxo de compra.
 const product = {
   name: 'Fone de ouvido Bluetooth',
   description: 'Som imersivo e bateria de longa duração',
   price: 199.99,
+  imageUrl:
+    'https://images.pexels.com/photos/3945667/pexels-photo-3945667.jpeg?auto=compress&w=1260&h=750&dpr=1',
+  imageAlt:
+    'Fone de ouvido Bluetooth preto, modelo over-ear, sobre fundo branco',
 }
 
 // Formatador criado uma única vez e reutilizado em toda a tela.
@@ -207,6 +253,10 @@ function getFieldError(
 }
 
 export default function App() {
+  // Preferências de acessibilidade e aparência.
+  const [theme, setTheme] = useState<Theme>(getInitialTheme)
+  const [fontScale, setFontScale] = useState(getInitialFontScale)
+
   // Quantidade do produto.
   const [quantity, setQuantity] = useState(1)
 
@@ -236,6 +286,7 @@ export default function App() {
 
   // Erros do formulário e resultado do pagamento.
   const [errors, setErrors] = useState<FormErrors>({})
+  const [formErrorSummary, setFormErrorSummary] = useState('')
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('idle')
   const [paymentMessage, setPaymentMessage] = useState('')
   const [paymentResult, setPaymentResult] =
@@ -245,12 +296,58 @@ export default function App() {
   // Guarda o controlador usado para cancelar o pagamento em andamento.
   const paymentAbortControllerRef = useRef<AbortController | null>(null)
 
+  // Permite levar o foco para o resultado do pagamento.
+  const paymentFeedbackRef = useRef<HTMLDivElement | null>(null)
+
   // Valores calculados a partir da quantidade escolhida.
   const shippingPrice = 19.9
   const subtotal = product.price * quantity
   const total = subtotal + shippingPrice
   const isProcessing = paymentStatus === 'processing'
   const isPaymentLocked = isProcessing || paymentStatus === 'success'
+  const fontScalePercentage = Math.round(fontScale * 100)
+
+  // Aplica e salva o tema escolhido.
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.body.dataset.theme = theme
+    document.documentElement.style.colorScheme = theme
+
+    try {
+      window.localStorage.setItem('checkout-theme', theme)
+    } catch {
+      // A troca de tema continua funcionando mesmo sem armazenamento.
+    }
+  }, [theme])
+
+  // Salva o tamanho de fonte escolhido.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        'checkout-font-scale',
+        String(fontScale),
+      )
+    } catch {
+      // O ajuste de fonte continua funcionando mesmo sem armazenamento.
+    }
+  }, [fontScale])
+
+  /*
+   * Carrega o VLibras uma única vez.
+   *
+   * O script oficial cria o botão flutuante azul na lateral da tela.
+   */
+  useEffect(() => {
+    if (document.querySelector('#vlibras-plugin-script')) {
+      return
+    }
+
+    const script = document.createElement('script')
+    script.id = 'vlibras-plugin-script'
+    script.src = 'https://vlibras.gov.br/app/vlibras-plugin.js'
+    script.async = true
+    document.body.appendChild(script)
+  }, [])
 
   // Cancela a operação se a tela for fechada durante o processamento.
   useEffect(() => {
@@ -258,6 +355,20 @@ export default function App() {
       paymentAbortControllerRef.current?.abort()
     }
   }, [])
+
+  /*
+   * Quando o pagamento termina, o foco vai para o resultado.
+   * Assim, quem usa teclado ou leitor de tela não perde a resposta.
+   */
+  useEffect(() => {
+    if (
+      paymentStatus === 'success' ||
+      paymentStatus === 'failure' ||
+      paymentStatus === 'cancelled'
+    ) {
+      paymentFeedbackRef.current?.focus()
+    }
+  }, [paymentStatus])
 
   /*
    * Busca o endereço quando o CEP fica completo.
@@ -388,6 +499,30 @@ export default function App() {
     }
   }, [addressState])
 
+  // Alterna entre os modos claro e escuro.
+  function toggleTheme() {
+    setTheme((currentTheme) =>
+      currentTheme === 'dark' ? 'light' : 'dark',
+    )
+  }
+
+  // A fonte fica entre 80% e 140%, em passos de 10%.
+  function decreaseFontSize() {
+    setFontScale((currentScale) =>
+      Math.max(0.8, Math.round((currentScale - 0.1) * 10) / 10),
+    )
+  }
+
+  function resetFontSize() {
+    setFontScale(1)
+  }
+
+  function increaseFontSize() {
+    setFontScale((currentScale) =>
+      Math.min(1.4, Math.round((currentScale + 0.1) * 10) / 10),
+    )
+  }
+
   // Remove um aviso antigo quando a pessoa altera os dados.
   function clearPaymentFeedback() {
     if (paymentStatus === 'failure' || paymentStatus === 'cancelled') {
@@ -417,6 +552,7 @@ export default function App() {
    */
   function updateFieldError(field: keyof FormErrors, value: string) {
     clearPaymentFeedback()
+    setFormErrorSummary('')
 
     const message = getFieldError(field, value)
 
@@ -436,6 +572,7 @@ export default function App() {
   // Ao trocar o estado manualmente, a cidade anterior não vale mais.
   function handleAddressStateChange(stateCode: string) {
     clearPaymentFeedback()
+    setFormErrorSummary('')
     setAddressState(stateCode)
     setCity('')
     updateFieldError('addressState', stateCode)
@@ -449,6 +586,7 @@ export default function App() {
 
   function handlePaymentMethodChange(method: 'pix' | 'card') {
     clearPaymentFeedback()
+    setFormErrorSummary('')
     setPaymentMethod(method)
 
     // Quem escolhe Pix não deve continuar vendo erros do cartão.
@@ -500,6 +638,7 @@ export default function App() {
     setCardExpiry('')
     setCardCvc('')
     setErrors({})
+    setFormErrorSummary('')
     setPaymentStatus('idle')
     setPaymentMessage('')
     setPaymentResult(null)
@@ -572,6 +711,14 @@ export default function App() {
     setErrors(newErrors)
 
     if (Object.keys(newErrors).length > 0) {
+      const errorCount = Object.keys(newErrors).length
+
+      setFormErrorSummary(
+        errorCount === 1
+          ? 'Confira 1 campo destacado antes de continuar.'
+          : `Confira ${errorCount} campos destacados antes de continuar.`,
+      )
+
       const fieldIds: Record<keyof FormErrors, string> = {
         customerName: 'customer-name',
         customerEmail: 'customer-email',
@@ -598,6 +745,8 @@ export default function App() {
 
       return
     }
+
+    setFormErrorSummary('')
 
     const abortController = new AbortController()
     paymentAbortControllerRef.current = abortController
@@ -655,600 +804,718 @@ export default function App() {
   }
 
   return (
-    <div className="App">
-      <h1>Minha loja</h1>
+    <>
+      {/* Atalho para quem navega pelo teclado. */}
+      <a className="skip-link" href="#checkout-title">
+        Pular para o checkout
+      </a>
 
-      {/* Produto e controle de quantidade */}
-      <section className="product">
-        <h2>{product.name}</h2>
-        <p>{product.description}</p>
-        <p className="price">{formatCurrency(product.price)}</p>
+      <main
+        className="App"
+        data-theme={theme}
+        style={{ '--font-scale': fontScale } as CSSProperties}
+      >
+        {/* Barra superior discreta de acessibilidade. */}
+        <div
+          className="accessibility-bar"
+          role="group"
+          aria-label="Ferramentas de acessibilidade"
+        >
+          <span className="accessibility-label">Acessibilidade</span>
 
-        <div className="quantity">
-          <button
-            type="button"
-            onClick={decreaseQuantity}
-            disabled={quantity === 1 || isPaymentLocked}
-            aria-label="Diminuir quantidade"
-          >
-            -
-          </button>
-
-          <span>{quantity}</span>
-
-          <button
-            type="button"
-            onClick={increaseQuantity}
-            disabled={quantity === 10 || isPaymentLocked}
-            aria-label="Aumentar quantidade"
-          >
-            +
-          </button>
-        </div>
-      </section>
-
-      {/* Dados de entrega e pagamento */}
-      <section className="checkout">
-        <h2>Dados para entrega</h2>
-
-        <form id="checkout-form" onSubmit={handleSubmit} noValidate>
-          <div className="field">
-            <label htmlFor="customer-name">Nome completo</label>
-            <input
-              id="customer-name"
-              name="customerName"
-              type="text"
-              value={customerName}
-              onChange={(event) => {
-                setCustomerName(event.target.value)
-                updateFieldError('customerName', event.target.value)
-              }}
-              autoComplete="name"
-              placeholder="Seu nome completo"
-              disabled={isPaymentLocked}
-              aria-invalid={Boolean(errors.customerName)}
-              aria-describedby={
-                errors.customerName ? 'customer-name-error' : undefined
-              }
-            />
-            {errors.customerName && (
-              <p className="field-error" id="customer-name-error">
-                {errors.customerName}
-              </p>
-            )}
-          </div>
-
-          <div className="field">
-            <label htmlFor="customer-email">E-mail</label>
-            <input
-              id="customer-email"
-              name="customerEmail"
-              type="email"
-              value={customerEmail}
-              onChange={(event) => {
-                setCustomerEmail(event.target.value)
-                updateFieldError('customerEmail', event.target.value)
-              }}
-              autoComplete="email"
-              placeholder="Seu e-mail"
-              disabled={isPaymentLocked}
-              aria-invalid={Boolean(errors.customerEmail)}
-              aria-describedby={
-                errors.customerEmail ? 'customer-email-error' : undefined
-              }
-            />
-            {errors.customerEmail && (
-              <p className="field-error" id="customer-email-error">
-                {errors.customerEmail}
-              </p>
-            )}
-          </div>
-
-          <div className="field">
-            <label htmlFor="postal-code">CEP</label>
-            <input
-              id="postal-code"
-              name="postalCode"
-              type="text"
-              value={postalCode}
-              onChange={(event) => {
-                const formattedValue = formatPostalCode(event.target.value)
-                setPostalCode(formattedValue)
-                updateFieldError('postalCode', formattedValue)
-              }}
-              autoComplete="postal-code"
-              inputMode="numeric"
-              maxLength={9}
-              placeholder="00000-000"
-              disabled={isPaymentLocked}
-              aria-invalid={Boolean(errors.postalCode)}
-              aria-describedby={
-                errors.postalCode ? 'postal-code-error' : undefined
-              }
-            />
-            {errors.postalCode && (
-              <p className="field-error" id="postal-code-error">
-                {errors.postalCode}
-              </p>
-            )}
-
-            {addressLookupStatus !== 'idle' && (
-              <p
-                className={`address-lookup-status address-lookup-status--${addressLookupStatus}`}
-                aria-live="polite"
+          <div className="accessibility-controls">
+            <div
+              className="font-controls"
+              role="group"
+              aria-label="Tamanho da fonte"
+            >
+              <button
+                type="button"
+                onClick={decreaseFontSize}
+                disabled={fontScale <= 0.8}
+                aria-label="Diminuir tamanho da fonte"
               >
-                {addressLookupStatus === 'loading' &&
-                  'Buscando endereço pelo CEP...'}
-                {addressLookupStatus === 'success' &&
-                  'Endereço preenchido automaticamente. Confira os dados e informe o número.'}
-                {addressLookupStatus === 'error' &&
-                  'Não foi possível buscar esse CEP. Você pode preencher o endereço manualmente.'}
-              </p>
-            )}
-          </div>
+                A−
+              </button>
 
-          <div className="field">
-            <label htmlFor="street-address">Rua</label>
-            <input
-              id="street-address"
-              name="streetAddress"
-              type="text"
-              value={streetAddress}
-              onChange={(event) => {
-                setStreetAddress(event.target.value)
-                updateFieldError('streetAddress', event.target.value)
-              }}
-              autoComplete="street-address"
-              placeholder="Nome da rua"
-              disabled={isPaymentLocked}
-              aria-invalid={Boolean(errors.streetAddress)}
-              aria-describedby={
-                errors.streetAddress ? 'street-address-error' : undefined
-              }
-            />
-            {errors.streetAddress && (
-              <p className="field-error" id="street-address-error">
-                {errors.streetAddress}
-              </p>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={resetFontSize}
+                aria-label="Voltar ao tamanho padrão da fonte"
+              >
+                A
+              </button>
 
-          <div className="field">
-            <label htmlFor="street-number">Número</label>
-            <input
-              id="street-number"
-              name="streetNumber"
-              type="text"
-              value={streetNumber}
-              onChange={(event) => {
-                setStreetNumber(event.target.value)
-                updateFieldError('streetNumber', event.target.value)
-              }}
-              autoComplete="off"
-              placeholder="Número ou S/N"
-              disabled={isPaymentLocked}
-              aria-invalid={Boolean(errors.streetNumber)}
-              aria-describedby={
-                errors.streetNumber ? 'street-number-error' : undefined
-              }
-            />
-            {errors.streetNumber && (
-              <p className="field-error" id="street-number-error">
-                {errors.streetNumber}
-              </p>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={increaseFontSize}
+                disabled={fontScale >= 1.4}
+                aria-label="Aumentar tamanho da fonte"
+              >
+                A+
+              </button>
 
-          <div className="field">
-            <label htmlFor="neighborhood">Bairro</label>
-            <input
-              id="neighborhood"
-              name="neighborhood"
-              type="text"
-              value={neighborhood}
-              onChange={(event) => {
-                setNeighborhood(event.target.value)
-                updateFieldError('neighborhood', event.target.value)
-              }}
-              autoComplete="address-level3"
-              placeholder="Seu bairro"
-              disabled={isPaymentLocked}
-              aria-invalid={Boolean(errors.neighborhood)}
-              aria-describedby={
-                errors.neighborhood ? 'neighborhood-error' : undefined
-              }
-            />
-            {errors.neighborhood && (
-              <p className="field-error" id="neighborhood-error">
-                {errors.neighborhood}
-              </p>
-            )}
-          </div>
+              <output
+                aria-live="polite"
+                aria-label={`Fonte em ${fontScalePercentage} por cento`}
+              >
+                {fontScalePercentage}%
+              </output>
+            </div>
 
-          <div className="field">
-            <label htmlFor="address-state">Estado</label>
-            <select
-              id="address-state"
-              name="addressState"
-              value={addressState}
-              onChange={(event) =>
-                handleAddressStateChange(event.target.value)
-              }
-              autoComplete="address-level1"
-              disabled={isPaymentLocked}
-              aria-invalid={Boolean(errors.addressState)}
-              aria-describedby={
-                errors.addressState ? 'address-state-error' : undefined
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-pressed={theme === 'dark'}
+              aria-label={
+                theme === 'dark'
+                  ? 'Ativar modo claro'
+                  : 'Ativar modo escuro'
               }
             >
-              <option value="">Selecione o estado</option>
-              {BRAZILIAN_STATES.map((state) => (
-                <option key={state.code} value={state.code}>
-                  {state.code} · {state.name}
-                </option>
-              ))}
-            </select>
-            {errors.addressState && (
-              <p className="field-error" id="address-state-error">
-                {errors.addressState}
-              </p>
-            )}
+              {theme === 'dark' ? '☀ Claro' : '🌙 Escuro'}
+            </button>
           </div>
+        </div>
 
-          <div className="field">
-            <label htmlFor="city">Cidade</label>
+        <h1 className="page-title">Minha loja</h1>
 
-            {citiesError ? (
+        {/* Produto com foto quadrada ao lado das informações. */}
+        <section className="product" aria-labelledby="product-title">
+          <div className="product-layout">
+            <img
+              className="product-photo"
+              src={product.imageUrl}
+              alt={product.imageAlt}
+              width="1260"
+              height="750"
+            />
+
+            <div className="product-details">
+              <h2 id="product-title">{product.name}</h2>
+              <p>{product.description}</p>
+              <p className="price">{formatCurrency(product.price)}</p>
+
+              <div className="quantity">
+                <button
+                  type="button"
+                  onClick={decreaseQuantity}
+                  disabled={quantity === 1 || isPaymentLocked}
+                  aria-label="Diminuir quantidade"
+                >
+                  -
+                </button>
+
+                <output
+                  aria-live="polite"
+                  aria-label={`Quantidade selecionada: ${quantity}`}
+                >
+                  {quantity}
+                </output>
+
+                <button
+                  type="button"
+                  onClick={increaseQuantity}
+                  disabled={quantity === 10 || isPaymentLocked}
+                  aria-label="Aumentar quantidade"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Dados de entrega e pagamento */}
+        <section className="checkout" aria-labelledby="checkout-title">
+          <h2 id="checkout-title" tabIndex={-1}>
+            Dados para entrega
+          </h2>
+
+          {formErrorSummary && (
+            <p className="form-error-summary" role="alert">
+              {formErrorSummary}
+            </p>
+          )}
+
+          <form id="checkout-form" onSubmit={handleSubmit} noValidate>
+            <div className="field">
+              <label htmlFor="customer-name">Nome completo</label>
               <input
-                id="city"
-                name="city"
+                id="customer-name"
+                name="customerName"
                 type="text"
-                value={city}
+                value={customerName}
                 onChange={(event) => {
-                  setCity(event.target.value)
-                  updateFieldError('city', event.target.value)
+                  setCustomerName(event.target.value)
+                  updateFieldError('customerName', event.target.value)
                 }}
-                autoComplete="address-level2"
-                placeholder="Digite sua cidade"
+                autoComplete="name"
+                placeholder="Seu nome completo"
                 disabled={isPaymentLocked}
-                aria-invalid={Boolean(errors.city)}
-                aria-describedby={errors.city ? 'city-error' : undefined}
+                aria-required="true"
+                aria-invalid={Boolean(errors.customerName)}
+                aria-describedby={
+                  errors.customerName ? 'customer-name-error' : undefined
+                }
               />
-            ) : (
-              <select
-                id="city"
-                name="city"
-                value={city}
+              {errors.customerName && (
+                <p className="field-error" id="customer-name-error">
+                  {errors.customerName}
+                </p>
+              )}
+            </div>
+
+            <div className="field">
+              <label htmlFor="customer-email">E-mail</label>
+              <input
+                id="customer-email"
+                name="customerEmail"
+                type="email"
+                value={customerEmail}
                 onChange={(event) => {
-                  setCity(event.target.value)
-                  updateFieldError('city', event.target.value)
+                  setCustomerEmail(event.target.value)
+                  updateFieldError('customerEmail', event.target.value)
                 }}
-                autoComplete="address-level2"
-                disabled={isPaymentLocked || !addressState || citiesLoading}
-                aria-invalid={Boolean(errors.city)}
-                aria-describedby={errors.city ? 'city-error' : undefined}
+                autoComplete="email"
+                placeholder="Seu e-mail"
+                disabled={isPaymentLocked}
+                aria-required="true"
+                aria-invalid={Boolean(errors.customerEmail)}
+                aria-describedby={
+                  errors.customerEmail ? 'customer-email-error' : undefined
+                }
+              />
+              {errors.customerEmail && (
+                <p className="field-error" id="customer-email-error">
+                  {errors.customerEmail}
+                </p>
+              )}
+            </div>
+
+            <div className="field">
+              <label htmlFor="postal-code">CEP</label>
+              <input
+                id="postal-code"
+                name="postalCode"
+                type="text"
+                value={postalCode}
+                onChange={(event) => {
+                  const formattedValue = formatPostalCode(event.target.value)
+                  setPostalCode(formattedValue)
+                  updateFieldError('postalCode', formattedValue)
+                }}
+                autoComplete="postal-code"
+                inputMode="numeric"
+                maxLength={9}
+                placeholder="00000-000"
+                disabled={isPaymentLocked}
+                aria-required="true"
+                aria-invalid={Boolean(errors.postalCode)}
+                aria-describedby={
+                  errors.postalCode ? 'postal-code-error' : undefined
+                }
+              />
+              {errors.postalCode && (
+                <p className="field-error" id="postal-code-error">
+                  {errors.postalCode}
+                </p>
+              )}
+
+              {addressLookupStatus !== 'idle' && (
+                <p
+                  className={`address-lookup-status address-lookup-status--${addressLookupStatus}`}
+                  aria-live="polite"
+                >
+                  {addressLookupStatus === 'loading' &&
+                    'Buscando endereço pelo CEP...'}
+                  {addressLookupStatus === 'success' &&
+                    'Endereço preenchido automaticamente. Confira os dados e informe o número.'}
+                  {addressLookupStatus === 'error' &&
+                    'Não foi possível buscar esse CEP. Você pode preencher o endereço manualmente.'}
+                </p>
+              )}
+            </div>
+
+            <div className="field">
+              <label htmlFor="street-address">Rua</label>
+              <input
+                id="street-address"
+                name="streetAddress"
+                type="text"
+                value={streetAddress}
+                onChange={(event) => {
+                  setStreetAddress(event.target.value)
+                  updateFieldError('streetAddress', event.target.value)
+                }}
+                autoComplete="street-address"
+                placeholder="Nome da rua"
+                disabled={isPaymentLocked}
+                aria-required="true"
+                aria-invalid={Boolean(errors.streetAddress)}
+                aria-describedby={
+                  errors.streetAddress ? 'street-address-error' : undefined
+                }
+              />
+              {errors.streetAddress && (
+                <p className="field-error" id="street-address-error">
+                  {errors.streetAddress}
+                </p>
+              )}
+            </div>
+
+            <div className="field">
+              <label htmlFor="street-number">Número</label>
+              <input
+                id="street-number"
+                name="streetNumber"
+                type="text"
+                value={streetNumber}
+                onChange={(event) => {
+                  setStreetNumber(event.target.value)
+                  updateFieldError('streetNumber', event.target.value)
+                }}
+                autoComplete="off"
+                placeholder="Número ou S/N"
+                disabled={isPaymentLocked}
+                aria-required="true"
+                aria-invalid={Boolean(errors.streetNumber)}
+                aria-describedby={
+                  errors.streetNumber ? 'street-number-error' : undefined
+                }
+              />
+              {errors.streetNumber && (
+                <p className="field-error" id="street-number-error">
+                  {errors.streetNumber}
+                </p>
+              )}
+            </div>
+
+            <div className="field">
+              <label htmlFor="neighborhood">Bairro</label>
+              <input
+                id="neighborhood"
+                name="neighborhood"
+                type="text"
+                value={neighborhood}
+                onChange={(event) => {
+                  setNeighborhood(event.target.value)
+                  updateFieldError('neighborhood', event.target.value)
+                }}
+                autoComplete="address-level3"
+                placeholder="Seu bairro"
+                disabled={isPaymentLocked}
+                aria-required="true"
+                aria-invalid={Boolean(errors.neighborhood)}
+                aria-describedby={
+                  errors.neighborhood ? 'neighborhood-error' : undefined
+                }
+              />
+              {errors.neighborhood && (
+                <p className="field-error" id="neighborhood-error">
+                  {errors.neighborhood}
+                </p>
+              )}
+            </div>
+
+            <div className="field">
+              <label htmlFor="address-state">Estado</label>
+              <select
+                id="address-state"
+                name="addressState"
+                value={addressState}
+                onChange={(event) =>
+                  handleAddressStateChange(event.target.value)
+                }
+                autoComplete="address-level1"
+                disabled={isPaymentLocked}
+                aria-required="true"
+                aria-invalid={Boolean(errors.addressState)}
+                aria-describedby={
+                  errors.addressState ? 'address-state-error' : undefined
+                }
               >
-                <option value="">
-                  {!addressState
-                    ? 'Selecione primeiro o estado'
-                    : citiesLoading
-                      ? 'Carregando cidades...'
-                      : 'Selecione a cidade'}
-                </option>
-
-                {/* Mantém a cidade do CEP visível enquanto a lista carrega. */}
-                {city && !cities.includes(city) && (
-                  <option value={city}>{city}</option>
-                )}
-
-                {cities.map((cityName) => (
-                  <option key={cityName} value={cityName}>
-                    {cityName}
+                <option value="">Selecione o estado</option>
+                {BRAZILIAN_STATES.map((state) => (
+                  <option key={state.code} value={state.code}>
+                    {state.code} · {state.name}
                   </option>
                 ))}
               </select>
-            )}
+              {errors.addressState && (
+                <p className="field-error" id="address-state-error">
+                  {errors.addressState}
+                </p>
+              )}
+            </div>
 
-            {citiesError && (
-              <p className="address-lookup-status address-lookup-status--success">
-                Não foi possível carregar a lista de cidades. Digite a sua
-                manualmente.
-              </p>
-            )}
+            <div className="field">
+              <label htmlFor="city">Cidade</label>
 
-            {errors.city && (
-              <p className="field-error" id="city-error">
-                {errors.city}
-              </p>
-            )}
-          </div>
-
-          {/* Escolha da forma de pagamento */}
-          <fieldset className="payment-methods">
-            <legend>Forma de pagamento</legend>
-
-            <label>
-              <input
-                type="radio"
-                name="paymentMethod"
-                value="pix"
-                checked={paymentMethod === 'pix'}
-                onChange={() => handlePaymentMethodChange('pix')}
-                disabled={isPaymentLocked}
-              />
-              Pix
-            </label>
-
-            <label>
-              <input
-                type="radio"
-                name="paymentMethod"
-                value="card"
-                checked={paymentMethod === 'card'}
-                onChange={() => handlePaymentMethodChange('card')}
-                disabled={isPaymentLocked}
-              />
-              Cartão de crédito
-            </label>
-          </fieldset>
-
-          {/* Conteúdo exibido conforme a forma de pagamento */}
-          {paymentMethod === 'pix' ? (
-            <p className="payment-note">
-              O código Pix será gerado na confirmação do pedido. Ambiente de
-              demonstração, nenhum pagamento real será feito.
-            </p>
-          ) : (
-            <>
-              <div className="field">
-                <label htmlFor="card-number">Número do cartão</label>
+              {citiesError ? (
                 <input
-                  id="card-number"
-                  name="cardNumber"
+                  id="city"
+                  name="city"
                   type="text"
-                  value={cardNumber}
+                  value={city}
                   onChange={(event) => {
-                    const formattedValue = formatCardNumber(event.target.value)
-                    setCardNumber(formattedValue)
-                    updateFieldError('cardNumber', formattedValue)
+                    setCity(event.target.value)
+                    updateFieldError('city', event.target.value)
                   }}
-                  autoComplete="off"
-                  inputMode="numeric"
-                  maxLength={19}
-                  placeholder="0000 0000 0000 0000"
+                  autoComplete="address-level2"
+                  placeholder="Digite sua cidade"
                   disabled={isPaymentLocked}
-                  aria-invalid={Boolean(errors.cardNumber)}
-                  aria-describedby={
-                    errors.cardNumber ? 'card-number-error' : undefined
-                  }
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.city)}
+                  aria-describedby={errors.city ? 'city-error' : undefined}
                 />
-                {errors.cardNumber && (
-                  <p className="field-error" id="card-number-error">
-                    {errors.cardNumber}
-                  </p>
-                )}
-              </div>
-
-              <div className="field">
-                <label htmlFor="card-name">Nome impresso no cartão</label>
-                <input
-                  id="card-name"
-                  name="cardName"
-                  type="text"
-                  value={cardName}
+              ) : (
+                <select
+                  id="city"
+                  name="city"
+                  value={city}
                   onChange={(event) => {
-                    setCardName(event.target.value)
-                    updateFieldError('cardName', event.target.value)
+                    setCity(event.target.value)
+                    updateFieldError('city', event.target.value)
                   }}
-                  autoComplete="off"
-                  placeholder="Nome do titular"
-                  disabled={isPaymentLocked}
-                  aria-invalid={Boolean(errors.cardName)}
-                  aria-describedby={
-                    errors.cardName ? 'card-name-error' : undefined
-                  }
-                />
-                {errors.cardName && (
-                  <p className="field-error" id="card-name-error">
-                    {errors.cardName}
-                  </p>
-                )}
-              </div>
+                  autoComplete="address-level2"
+                  disabled={isPaymentLocked || !addressState || citiesLoading}
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.city)}
+                  aria-describedby={errors.city ? 'city-error' : undefined}
+                >
+                  <option value="">
+                    {!addressState
+                      ? 'Selecione primeiro o estado'
+                      : citiesLoading
+                        ? 'Carregando cidades...'
+                        : 'Selecione a cidade'}
+                  </option>
 
-              <div className="field">
-                <label htmlFor="card-expiry">Validade</label>
-                <input
-                  id="card-expiry"
-                  name="cardExpiry"
-                  type="text"
-                  value={cardExpiry}
-                  onChange={(event) => {
-                    const formattedValue = formatCardExpiry(event.target.value)
-                    setCardExpiry(formattedValue)
-                    updateFieldError('cardExpiry', formattedValue)
-                  }}
-                  autoComplete="off"
-                  inputMode="numeric"
-                  maxLength={5}
-                  placeholder="MM/AA"
-                  disabled={isPaymentLocked}
-                  aria-invalid={Boolean(errors.cardExpiry)}
-                  aria-describedby={
-                    errors.cardExpiry ? 'card-expiry-error' : undefined
-                  }
-                />
-                {errors.cardExpiry && (
-                  <p className="field-error" id="card-expiry-error">
-                    {errors.cardExpiry}
-                  </p>
-                )}
-              </div>
+                  {/* Mantém a cidade do CEP visível enquanto a lista carrega. */}
+                  {city && !cities.includes(city) && (
+                    <option value={city}>{city}</option>
+                  )}
 
-              <div className="field">
-                <label htmlFor="card-cvc">CVC</label>
-                <input
-                  id="card-cvc"
-                  name="cardCvc"
-                  type="text"
-                  value={cardCvc}
-                  onChange={(event) => {
-                    const formattedValue = formatCardCvc(event.target.value)
-                    setCardCvc(formattedValue)
-                    updateFieldError('cardCvc', formattedValue)
-                  }}
-                  autoComplete="off"
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="123"
-                  disabled={isPaymentLocked}
-                  aria-invalid={Boolean(errors.cardCvc)}
-                  aria-describedby={
-                    errors.cardCvc ? 'card-cvc-error' : undefined
-                  }
-                />
-                {errors.cardCvc && (
-                  <p className="field-error" id="card-cvc-error">
-                    {errors.cardCvc}
-                  </p>
-                )}
-              </div>
-
-              <p className="payment-note">
-                Cartões de teste da demonstração: 4242 4242 4242 4242 aprova
-                e 4000 0000 0000 0002 recusa. Não use um cartão real.
-              </p>
-            </>
-          )}
-        </form>
-      </section>
-
-      {/* Resumo, botão principal e resultado do pagamento */}
-      <aside className="summary" aria-labelledby="summary-title">
-        <h2 id="summary-title">Resumo do pedido</h2>
-
-        <dl>
-          <div>
-            <dt>
-              {product.name} × {quantity}
-            </dt>
-            <dd>{formatCurrency(subtotal)}</dd>
-          </div>
-
-          <div>
-            <dt>Frete</dt>
-            <dd>{formatCurrency(shippingPrice)}</dd>
-          </div>
-
-          <div className="summary-total">
-            <dt>Total</dt>
-            <dd>{formatCurrency(total)}</dd>
-          </div>
-        </dl>
-
-        <button
-          type="submit"
-          form="checkout-form"
-          disabled={isProcessing || paymentStatus === 'success'}
-        >
-          {paymentStatus === 'processing'
-            ? 'Processando pagamento...'
-            : paymentStatus === 'success'
-              ? 'Pagamento confirmado'
-              : paymentStatus === 'failure' ||
-                  paymentStatus === 'cancelled'
-                ? 'Tentar novamente'
-                : 'Continuar para pagamento'}
-        </button>
-
-        {paymentStatus !== 'idle' && (
-          <div
-            className={`payment-feedback payment-feedback--${paymentStatus}`}
-            role="status"
-            aria-live="polite"
-          >
-            <strong>
-              {paymentStatus === 'processing' && 'Processando pagamento'}
-              {paymentStatus === 'success' && 'Pagamento aprovado'}
-              {paymentStatus === 'failure' && 'Pagamento não aprovado'}
-              {paymentStatus === 'cancelled' && 'Pagamento cancelado'}
-            </strong>
-
-            <p>{paymentMessage}</p>
-
-            {paymentResult && (
-              <dl className="payment-details">
-                <div>
-                  <dt>Transação</dt>
-                  <dd>
-                    <code>{paymentResult.transactionId}</code>
-                  </dd>
-                </div>
-
-                <div>
-                  <dt>Forma de pagamento</dt>
-                  <dd>
-                    {paymentResult.method === 'pix'
-                      ? 'Pix'
-                      : `Cartão final ${paymentResult.cardLast4 ?? '----'}`}
-                  </dd>
-                </div>
-
-                <div>
-                  <dt>Valor</dt>
-                  <dd>{formatCurrency(paymentResult.amount)}</dd>
-                </div>
-              </dl>
-            )}
-
-            {paymentResult?.status === 'approved' &&
-              paymentResult.pixCode && (
-                <>
-                  <code className="payment-code">
-                    {paymentResult.pixCode}
-                  </code>
-
-                  <button
-                    type="button"
-                    className="secondary-action"
-                    onClick={copyPixCode}
-                  >
-                    {pixCodeCopied
-                      ? 'Código copiado'
-                      : 'Copiar código Pix de demonstração'}
-                  </button>
-                </>
+                  {cities.map((cityName) => (
+                    <option key={cityName} value={cityName}>
+                      {cityName}
+                    </option>
+                  ))}
+                </select>
               )}
 
-            {isProcessing && (
-              <button
-                type="button"
-                className="secondary-action"
-                onClick={cancelPayment}
-              >
-                Cancelar pagamento
-              </button>
-            )}
+              {citiesError && (
+                <p className="address-lookup-status address-lookup-status--success">
+                  Não foi possível carregar a lista de cidades. Digite a sua
+                  manualmente.
+                </p>
+              )}
 
-            {paymentStatus === 'success' && (
-              <button
-                type="button"
-                className="secondary-action"
-                onClick={resetCheckout}
-              >
-                Fazer novo pedido
-              </button>
-            )}
-          </div>
-        )}
-      </aside>
+              {errors.city && (
+                <p className="field-error" id="city-error">
+                  {errors.city}
+                </p>
+              )}
+            </div>
 
-      {/* Rodapé com a identificação do projeto. */}
-      <footer className="site-footer">
-        <p>
-          Minha Loja · © 2026 Carlos Karl · Teste técnico para a vaga de
-          Desenvolvedor Front-end Júnior na Juntos se Faz
-        </p>
-      </footer>
-    </div>
+            {/* Escolha da forma de pagamento */}
+            <fieldset className="payment-methods">
+              <legend>Forma de pagamento</legend>
+
+              <label>
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="pix"
+                  checked={paymentMethod === 'pix'}
+                  onChange={() => handlePaymentMethodChange('pix')}
+                  disabled={isPaymentLocked}
+                />
+                Pix
+              </label>
+
+              <label>
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="card"
+                  checked={paymentMethod === 'card'}
+                  onChange={() => handlePaymentMethodChange('card')}
+                  disabled={isPaymentLocked}
+                />
+                Cartão de crédito
+              </label>
+            </fieldset>
+
+            {/* Conteúdo exibido conforme a forma de pagamento */}
+            {paymentMethod === 'pix' ? (
+              <p className="payment-note">
+                O código Pix será gerado na confirmação do pedido. Ambiente de
+                demonstração, nenhum pagamento real será feito.
+              </p>
+            ) : (
+              <>
+                <div className="field">
+                  <label htmlFor="card-number">Número do cartão</label>
+                  <input
+                    id="card-number"
+                    name="cardNumber"
+                    type="text"
+                    value={cardNumber}
+                    onChange={(event) => {
+                      const formattedValue = formatCardNumber(
+                        event.target.value,
+                      )
+                      setCardNumber(formattedValue)
+                      updateFieldError('cardNumber', formattedValue)
+                    }}
+                    autoComplete="off"
+                    inputMode="numeric"
+                    maxLength={19}
+                    placeholder="0000 0000 0000 0000"
+                    disabled={isPaymentLocked}
+                    aria-required="true"
+                    aria-invalid={Boolean(errors.cardNumber)}
+                    aria-describedby={
+                      errors.cardNumber ? 'card-number-error' : undefined
+                    }
+                  />
+                  {errors.cardNumber && (
+                    <p className="field-error" id="card-number-error">
+                      {errors.cardNumber}
+                    </p>
+                  )}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="card-name">Nome impresso no cartão</label>
+                  <input
+                    id="card-name"
+                    name="cardName"
+                    type="text"
+                    value={cardName}
+                    onChange={(event) => {
+                      setCardName(event.target.value)
+                      updateFieldError('cardName', event.target.value)
+                    }}
+                    autoComplete="off"
+                    placeholder="Nome do titular"
+                    disabled={isPaymentLocked}
+                    aria-required="true"
+                    aria-invalid={Boolean(errors.cardName)}
+                    aria-describedby={
+                      errors.cardName ? 'card-name-error' : undefined
+                    }
+                  />
+                  {errors.cardName && (
+                    <p className="field-error" id="card-name-error">
+                      {errors.cardName}
+                    </p>
+                  )}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="card-expiry">Validade</label>
+                  <input
+                    id="card-expiry"
+                    name="cardExpiry"
+                    type="text"
+                    value={cardExpiry}
+                    onChange={(event) => {
+                      const formattedValue = formatCardExpiry(
+                        event.target.value,
+                      )
+                      setCardExpiry(formattedValue)
+                      updateFieldError('cardExpiry', formattedValue)
+                    }}
+                    autoComplete="off"
+                    inputMode="numeric"
+                    maxLength={5}
+                    placeholder="MM/AA"
+                    disabled={isPaymentLocked}
+                    aria-required="true"
+                    aria-invalid={Boolean(errors.cardExpiry)}
+                    aria-describedby={
+                      errors.cardExpiry ? 'card-expiry-error' : undefined
+                    }
+                  />
+                  {errors.cardExpiry && (
+                    <p className="field-error" id="card-expiry-error">
+                      {errors.cardExpiry}
+                    </p>
+                  )}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="card-cvc">CVC</label>
+                  <input
+                    id="card-cvc"
+                    name="cardCvc"
+                    type="text"
+                    value={cardCvc}
+                    onChange={(event) => {
+                      const formattedValue = formatCardCvc(event.target.value)
+                      setCardCvc(formattedValue)
+                      updateFieldError('cardCvc', formattedValue)
+                    }}
+                    autoComplete="off"
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="123"
+                    disabled={isPaymentLocked}
+                    aria-required="true"
+                    aria-invalid={Boolean(errors.cardCvc)}
+                    aria-describedby={
+                      errors.cardCvc ? 'card-cvc-error' : undefined
+                    }
+                  />
+                  {errors.cardCvc && (
+                    <p className="field-error" id="card-cvc-error">
+                      {errors.cardCvc}
+                    </p>
+                  )}
+                </div>
+
+                <p className="payment-note">
+                  Cartões de teste da demonstração: 4242 4242 4242 4242 aprova
+                  e 4000 0000 0000 0002 recusa. Não use um cartão real.
+                </p>
+              </>
+            )}
+          </form>
+        </section>
+
+        {/* Resumo, botão principal e resultado do pagamento */}
+        <aside className="summary" aria-labelledby="summary-title">
+          <h2 id="summary-title">Resumo do pedido</h2>
+
+          <dl>
+            <div>
+              <dt>
+                {product.name} × {quantity}
+              </dt>
+              <dd>{formatCurrency(subtotal)}</dd>
+            </div>
+
+            <div>
+              <dt>Frete</dt>
+              <dd>{formatCurrency(shippingPrice)}</dd>
+            </div>
+
+            <div className="summary-total">
+              <dt>Total</dt>
+              <dd aria-live="polite">{formatCurrency(total)}</dd>
+            </div>
+          </dl>
+
+          <button
+            type="submit"
+            form="checkout-form"
+            disabled={isProcessing || paymentStatus === 'success'}
+          >
+            {paymentStatus === 'processing'
+              ? 'Processando pagamento...'
+              : paymentStatus === 'success'
+                ? 'Pagamento confirmado'
+                : paymentStatus === 'failure' ||
+                    paymentStatus === 'cancelled'
+                  ? 'Tentar novamente'
+                  : 'Continuar para pagamento'}
+          </button>
+
+          {paymentStatus !== 'idle' && (
+            <div
+              ref={paymentFeedbackRef}
+              tabIndex={-1}
+              className={`payment-feedback payment-feedback--${paymentStatus}`}
+              role="status"
+              aria-live="polite"
+            >
+              <strong>
+                {paymentStatus === 'processing' && 'Processando pagamento'}
+                {paymentStatus === 'success' && 'Pagamento aprovado'}
+                {paymentStatus === 'failure' && 'Pagamento não aprovado'}
+                {paymentStatus === 'cancelled' && 'Pagamento cancelado'}
+              </strong>
+
+              <p>{paymentMessage}</p>
+
+              {paymentResult && (
+                <dl className="payment-details">
+                  <div>
+                    <dt>Transação</dt>
+                    <dd>
+                      <code>{paymentResult.transactionId}</code>
+                    </dd>
+                  </div>
+
+                  <div>
+                    <dt>Forma de pagamento</dt>
+                    <dd>
+                      {paymentResult.method === 'pix'
+                        ? 'Pix'
+                        : `Cartão final ${paymentResult.cardLast4 ?? '----'}`}
+                    </dd>
+                  </div>
+
+                  <div>
+                    <dt>Valor</dt>
+                    <dd>{formatCurrency(paymentResult.amount)}</dd>
+                  </div>
+                </dl>
+              )}
+
+              {paymentResult?.status === 'approved' &&
+                paymentResult.pixCode && (
+                  <>
+                    <code className="payment-code">
+                      {paymentResult.pixCode}
+                    </code>
+
+                    <button
+                      type="button"
+                      className="secondary-action"
+                      onClick={copyPixCode}
+                    >
+                      {pixCodeCopied
+                        ? 'Código copiado'
+                        : 'Copiar código Pix de demonstração'}
+                    </button>
+                  </>
+                )}
+
+              {isProcessing && (
+                <button
+                  type="button"
+                  className="secondary-action"
+                  onClick={cancelPayment}
+                >
+                  Cancelar pagamento
+                </button>
+              )}
+
+              {paymentStatus === 'success' && (
+                <button
+                  type="button"
+                  className="secondary-action"
+                  onClick={resetCheckout}
+                >
+                  Fazer novo pedido
+                </button>
+              )}
+            </div>
+          )}
+        </aside>
+
+        {/* Rodapé com a identificação do projeto. */}
+        <footer className="site-footer">
+          <p>
+            Minha Loja · © 2026 Carlos Karl · Teste técnico para a vaga de
+            Desenvolvedor Front-end Júnior na Juntos se Faz
+          </p>
+        </footer>
+      </main>
+    </>
   )
 }
